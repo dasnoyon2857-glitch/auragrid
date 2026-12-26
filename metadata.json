@@ -1,0 +1,6 @@
+{
+  "name": "Facebook Command Center",
+  "description": "Multi-account autonomous AI video operations dashboard for Facebook with live Playwright browsers, customizable fixed URLs, free GitHub video model registry, quality analysis, and 24/7 scheduler.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

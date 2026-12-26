@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Trusted administrator UID registry entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, device lock, referral metadata, and license status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "status": { "type": "string", "enum": ["active", "blocked", "banned"] },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "deviceFingerprint": { "type": "string", "maxLength": 200 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "referredByUserId": { "type": "string", "maxLength": 128 },
+        "referralBonusAvailable": { "type": "number" },
+        "referralBonusClaimed": { "type": "number" },
+        "licenseExpiresAt": { "type": "number" },
+        "lastRedeemedKeyCode": { "type": "string", "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "clearCount": { "type": "number" },
+        "cookieCopyCount": { "type": "number" },
+        "mismatchAttempts": { "type": "number" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "name", "role", "status", "referralCode", "referralBonusAvailable", "referralBonusClaimed", "clearCount", "cookieCopyCount", "mismatchAttempts", "lastSeenAt", "createdAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Non-PII mapping from referral code to owner UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "active", "createdAt"]
+    },
+    "ActivationKey": {
+      "title": "ActivationKey",
+      "description": "Single-use, single-device-locked activation key keyed by uppercase key code with server-enforced expiry countdown.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Z0-9_\\-]+$" },
+        "durationDays": { "type": "number" },
+        "durationHours": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "durationUnit": { "type": "string", "enum": ["minutes", "hours", "days"] },
+        "status": { "type": "string", "enum": ["unused", "redeemed", "revoked"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdByUserId": { "type": "string", "maxLength": 128 },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "targetUserEmail": { "type": "string", "maxLength": 160 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "redeemedByUserId": { "type": "string", "maxLength": 128 },
+        "redeemedByEmail": { "type": "string", "maxLength": 160 },
+        "redeemedAt": { "type": "string", "format": "date-time" },
+        "expiresAtMs": { "type": "number" },
+        "boundDeviceId": { "type": "string", "maxLength": 128 },
+        "boundDeviceFingerprint": { "type": "string", "maxLength": 200 },
+        "mismatchAttempts": { "type": "number" },
+        "lastMismatchAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "clearCount": { "type": "number" },
+        "cookieCopyCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "durationDays", "durationHours", "durationUnit", "status", "createdAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "User payment order for activation key via bKash, Nagad, or Upay.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "planLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "durationValue": { "type": "number" },
+        "durationUnit": { "type": "string", "enum": ["hours", "days"] },
+        "durationHours": { "type": "number" },
+        "basePrice": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "finalPrice": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "paymentMethod": { "type": "string", "enum": ["bkash", "nagad", "upay"] },
+        "senderNumber": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "trxId": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "generatedKeyId": { "type": "string", "maxLength": 64 },
+        "generatedKeyCode": { "type": "string", "maxLength": 64 },
+        "keyPopupSeen": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "planLabel", "durationValue", "durationUnit", "durationHours", "basePrice", "discountPercent", "discountAmount", "finalPrice", "currency", "paymentMethod", "senderNumber", "trxId", "status", "keyPopupSeen", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Tracks referrer-to-referred attribution and bonus hours awarded.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredName": { "type": "string", "maxLength": 80 },
+        "referredEmail": { "type": "string", "maxLength": 160 },
+        "referrerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "bonusAwardedHours": { "type": "number" },
+        "bonusAwardedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "referredUserId", "referrerUserId", "referrerCode", "bonusAwardedHours", "createdAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Global application pricing, contact links, payment numbers, and referral toggle.",
+      "type": "object",
+      "properties": {
+        "defaultStartUrl": { "type": "string", "maxLength": 500 },
+        "defaultCountry": { "type": "string", "maxLength": 16 },
+        "autoRotateUaOnRefresh": { "type": "boolean" },
+        "autoRotateProxyOnRefresh": { "type": "boolean" },
+        "autoAssignProxy": { "type": "boolean" },
+        "globalProxyUrl": { "type": "string", "maxLength": 500 },
+        "backendUrl": { "type": "string", "maxLength": 500 },
+        "userPortalUrl": { "type": "string", "maxLength": 500 },
+        "referralsEnabled": { "type": "boolean" },
+        "pricingPlans": { "type": "array" },
+        "discountTiers": { "type": "array" },
+        "paymentNumbers": { "type": "object" },
+        "contactLinks": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referralsEnabled", "updatedAt"]
+    },
+    "ProxyEntry": {
+      "title": "ProxyEntry",
+      "description": "Admin-managed proxy pool record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rawUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "protocol": { "type": "string", "maxLength": 16 },
+        "host": { "type": "string", "maxLength": 200 },
+        "port": { "type": "string", "maxLength": 10 },
+        "username": { "type": "string", "maxLength": 120 },
+        "label": { "type": "string", "maxLength": 120 },
+        "lastIp": { "type": "string", "maxLength": 80 },
+        "lastCountry": { "type": "string", "maxLength": 80 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "enum": ["ready", "active", "error"] },
+        "httpsVerified": { "type": "number" },
+        "assignedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "rawUrl", "protocol", "host", "port", "status", "assignedCount", "createdAt"]
+    },
+    "UserAgentEntry": {
+      "title": "UserAgentEntry",
+      "description": "Admin-managed user agent pool record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userAgent": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "shortUa": { "type": "string", "maxLength": 120 },
+        "platform": { "type": "string", "maxLength": 60 },
+        "category": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["ready", "active"] },
+        "assignedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userAgent", "shortUa", "platform", "status", "assignedCount", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUserId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "action", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Trusted administrator UIDs."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII, device binding, referral state, and license expiry."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Non-PII lookup table from referral code to owner UID."
+    },
+    "/activationKeys/{keyCode}": {
+      "schema": { "$ref": "#/entities/ActivationKey" },
+      "description": "Activation keys keyed by uppercase key code for atomic single-use redemption."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "User activation-key payment orders via bKash, Nagad, or Upay."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral attribution records linking referrer and referred accounts."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Global site configuration (pricing, discounts, payment numbers, contact links, referral toggle)."
+    },
+    "/proxies/{proxyId}": {
+      "schema": { "$ref": "#/entities/ProxyEntry" },
+      "description": "Admin-managed proxy pool."
+    },
+    "/userAgents/{uaId}": {
+      "schema": { "$ref": "#/entities/UserAgentEntry" },
+      "description": "Admin-managed user agent pool."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit log entries."
+    }
+  }
+}

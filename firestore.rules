@@ -1,0 +1,600 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4 / Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 64 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email in ['anupdebnath2344@gmail.com', 'dasnoyon2857@gmail.com'] ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap: NO existing()/diff() inside helpers) ---
+
+    function isValidAdminEntry(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'name', 'role', 'status', 'referralCode',
+          'referralBonusAvailable', 'referralBonusClaimed',
+          'clearCount', 'cookieCopyCount', 'mismatchAttempts',
+          'lastSeenAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'email', 'name', 'role', 'status', 'deviceId', 'deviceFingerprint',
+          'referralCode', 'referredByUserId', 'referralBonusAvailable', 'referralBonusClaimed',
+          'licenseExpiresAt', 'lastRedeemedKeyCode', 'clearCount', 'cookieCopyCount', 'mismatchAttempts',
+          'lastSeenAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.role in ['user', 'admin'] &&
+        data.status in ['active', 'blocked', 'banned'] &&
+        isOptString(data, 'deviceId', 128) &&
+        isOptString(data, 'deviceFingerprint', 200) &&
+        isValidCode(data.referralCode) &&
+        isOptString(data, 'referredByUserId', 128) &&
+        data.referralBonusAvailable is number && data.referralBonusAvailable >= 0 && data.referralBonusAvailable <= 10000 &&
+        data.referralBonusClaimed is number && data.referralBonusClaimed >= 0 && data.referralBonusClaimed <= 100000 &&
+        isOptNumber(data, 'licenseExpiresAt', 0, 9999999999999) &&
+        (!('lastRedeemedKeyCode' in data) || data.lastRedeemedKeyCode == null || isValidCode(data.lastRedeemedKeyCode)) &&
+        data.clearCount is number && data.clearCount >= 0 && data.clearCount <= 1000000 &&
+        data.cookieCopyCount is number && data.cookieCopyCount >= 0 && data.cookieCopyCount <= 1000000 &&
+        data.mismatchAttempts is number && data.mismatchAttempts >= 0 && data.mismatchAttempts <= 10000 &&
+        data.lastSeenAt is timestamp &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralCode(data) {
+      return data.keys().hasAll(['code', 'ownerUid', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'ownerUid', 'active', 'createdAt']) &&
+        isValidCode(data.code) &&
+        isValidId(data.ownerUid) &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidActivationKey(data) {
+      return data.keys().hasAll(['id', 'code', 'durationDays', 'durationHours', 'durationUnit', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'code', 'durationDays', 'durationHours', 'durationMinutes', 'durationUnit', 'status',
+          'note', 'createdByUserId', 'targetUserId', 'targetUserEmail', 'orderId',
+          'redeemedByUserId', 'redeemedByEmail', 'redeemedAt', 'expiresAtMs',
+          'boundDeviceId', 'boundDeviceFingerprint', 'mismatchAttempts', 'lastMismatchAt',
+          'lastSeenAt', 'clearCount', 'cookieCopyCount', 'createdAt'
+        ]) &&
+        isValidCode(data.id) &&
+        isValidCode(data.code) &&
+        data.id == data.code &&
+        data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 3650 &&
+        data.durationHours is number && data.durationHours >= 0.01 && data.durationHours <= 87600 &&
+        isOptNumber(data, 'durationMinutes', 1, 5256000) &&
+        data.durationUnit in ['minutes', 'hours', 'days'] &&
+        data.status in ['unused', 'redeemed', 'revoked'] &&
+        isOptString(data, 'note', 240) &&
+        isOptString(data, 'createdByUserId', 128) &&
+        isOptString(data, 'targetUserId', 128) &&
+        isOptString(data, 'targetUserEmail', 160) &&
+        isOptString(data, 'orderId', 128) &&
+        isOptString(data, 'redeemedByUserId', 128) &&
+        isOptString(data, 'redeemedByEmail', 160) &&
+        isOptTimestamp(data, 'redeemedAt') &&
+        isOptNumber(data, 'expiresAtMs', 0, 9999999999999) &&
+        isOptString(data, 'boundDeviceId', 128) &&
+        isOptString(data, 'boundDeviceFingerprint', 200) &&
+        isOptNumber(data, 'mismatchAttempts', 0, 10000) &&
+        isOptTimestamp(data, 'lastMismatchAt') &&
+        isOptTimestamp(data, 'lastSeenAt') &&
+        isOptNumber(data, 'clearCount', 0, 1000000) &&
+        isOptNumber(data, 'cookieCopyCount', 0, 1000000) &&
+        data.createdAt is timestamp;
+    }
+
+    function keyDurationMs(data) {
+      return ('durationMinutes' in data && data.durationMinutes is number)
+        ? data.durationMinutes * 60000
+        : data.durationHours * 3600000;
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'planLabel', 'durationValue', 'durationUnit', 'durationHours',
+          'basePrice', 'discountPercent', 'discountAmount', 'finalPrice', 'currency',
+          'paymentMethod', 'trxId', 'status', 'keyPopupSeen', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'planLabel', 'durationValue', 'durationUnit',
+          'durationHours', 'basePrice', 'discountPercent', 'discountAmount', 'finalPrice',
+          'currency', 'paymentMethod', 'senderNumber', 'trxId', 'status', 'adminNote',
+          'generatedKeyId', 'generatedKeyCode', 'keyPopupSeen', 'createdAt', 'reviewedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isOptString(data, 'userEmail', 160) &&
+        isOptString(data, 'userName', 80) &&
+        data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 100 &&
+        data.durationValue is number && data.durationValue >= 1 && data.durationValue <= 3650 &&
+        data.durationUnit in ['hours', 'days'] &&
+        data.durationHours is number && data.durationHours >= 1 && data.durationHours <= 87600 &&
+        data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 10000000 &&
+        data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100 &&
+        data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000 &&
+        data.finalPrice is number && data.finalPrice >= 0 && data.finalPrice <= 10000000 &&
+        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
+        data.paymentMethod in ['bkash', 'nagad'] &&
+        isOptString(data, 'senderNumber', 32) &&
+        data.trxId is string && data.trxId.size() >= 3 && data.trxId.size() <= 80 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isOptString(data, 'adminNote', 300) &&
+        isOptString(data, 'generatedKeyId', 64) &&
+        isOptString(data, 'generatedKeyCode', 64) &&
+        data.keyPopupSeen is bool &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'reviewedAt');
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll(['id', 'referredUserId', 'referrerUserId', 'referrerCode', 'bonusAwardedHours', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'referredUserId', 'referredName', 'referredEmail',
+          'referrerUserId', 'referrerCode', 'orderId', 'bonusAwardedHours', 'bonusAwardedAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.referredUserId) &&
+        isOptString(data, 'referredName', 80) &&
+        isOptString(data, 'referredEmail', 160) &&
+        isValidId(data.referrerUserId) &&
+        isValidCode(data.referrerCode) &&
+        isOptString(data, 'orderId', 128) &&
+        data.bonusAwardedHours is number && data.bonusAwardedHours >= 0 && data.bonusAwardedHours <= 10000 &&
+        isOptTimestamp(data, 'bonusAwardedAt') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data) {
+      return data.keys().hasAll(['referralsEnabled', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'defaultStartUrl', 'defaultCountry', 'autoRotateUaOnRefresh', 'autoRotateProxyOnRefresh',
+          'autoAssignProxy', 'globalProxyUrl', 'backendUrl', 'userPortalUrl', 'referralsEnabled',
+          'pricingPlans', 'discountTiers', 'paymentNumbers', 'contactLinks', 'updatedAt'
+        ]) &&
+        isOptString(data, 'defaultStartUrl', 500) &&
+        isOptString(data, 'defaultCountry', 16) &&
+        (!('autoRotateUaOnRefresh' in data) || data.autoRotateUaOnRefresh is bool) &&
+        (!('autoRotateProxyOnRefresh' in data) || data.autoRotateProxyOnRefresh is bool) &&
+        (!('autoAssignProxy' in data) || data.autoAssignProxy is bool) &&
+        isOptString(data, 'globalProxyUrl', 500) &&
+        isOptString(data, 'backendUrl', 500) &&
+        isOptString(data, 'userPortalUrl', 500) &&
+        data.referralsEnabled is bool &&
+        (!('pricingPlans' in data) || (data.pricingPlans is list && data.pricingPlans.size() <= 20 && (data.pricingPlans.size() == 0 || data.pricingPlans[0] is map))) &&
+        (!('discountTiers' in data) || (data.discountTiers is list && data.discountTiers.size() <= 20 && (data.discountTiers.size() == 0 || data.discountTiers[0] is map))) &&
+        (!('paymentNumbers' in data) || (data.paymentNumbers is map && data.paymentNumbers.keys().hasOnly(['bkash', 'nagad', 'note']))) &&
+        (!('contactLinks' in data) || (data.contactLinks is map && data.contactLinks.keys().hasOnly(['telegramChannelUrl', 'telegramUsername', 'whatsappNumber', 'whatsappChannelUrl']))) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProxyEntry(data) {
+      return data.keys().hasAll(['id', 'rawUrl', 'protocol', 'host', 'port', 'status', 'assignedCount', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'rawUrl', 'protocol', 'host', 'port', 'username', 'label',
+          'lastIp', 'lastCountry', 'countryCode', 'status', 'httpsVerified', 'assignedCount', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.rawUrl is string && data.rawUrl.size() >= 5 && data.rawUrl.size() <= 500 &&
+        data.protocol is string && data.protocol.size() >= 2 && data.protocol.size() <= 16 &&
+        data.host is string && data.host.size() >= 1 && data.host.size() <= 200 &&
+        data.port is string && data.port.size() >= 1 && data.port.size() <= 10 &&
+        isOptString(data, 'username', 120) &&
+        isOptString(data, 'label', 120) &&
+        isOptString(data, 'lastIp', 80) &&
+        isOptString(data, 'lastCountry', 80) &&
+        isOptString(data, 'countryCode', 8) &&
+        data.status in ['ready', 'active', 'error'] &&
+        isOptNumber(data, 'httpsVerified', 0, 1) &&
+        data.assignedCount is number && data.assignedCount >= 0 && data.assignedCount <= 100000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserAgentEntry(data) {
+      return data.keys().hasAll(['id', 'userAgent', 'shortUa', 'platform', 'status', 'assignedCount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userAgent', 'shortUa', 'platform', 'category', 'status', 'assignedCount', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.userAgent is string && data.userAgent.size() >= 5 && data.userAgent.size() <= 500 &&
+        data.shortUa is string && data.shortUa.size() >= 1 && data.shortUa.size() <= 120 &&
+        data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 60 &&
+        isOptString(data, 'category', 40) &&
+        data.status in ['ready', 'active'] &&
+        data.assignedCount is number && data.assignedCount >= 0 && data.assignedCount <= 100000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'action', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUserId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+        isValidId(data.id) &&
+        isOptString(data, 'actorUserId', 128) &&
+        isOptString(data, 'actorEmail', 160) &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        isOptString(data, 'targetType', 60) &&
+        isOptString(data, 'targetId', 128) &&
+        isOptString(data, 'details', 500) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection probe
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admins registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminEntry(incoming()) && isAdmin() && incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isValidAdminEntry(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Users (PII isolated to owner or admin)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid) && isValidUserProfile(incoming()) && (
+        isAdmin() || (
+          isOwner(uid) &&
+          incoming().id == request.auth.uid &&
+          incoming().role == 'user' &&
+          incoming().status == 'active' &&
+          incoming().referralBonusAvailable == 0 &&
+          incoming().referralBonusClaimed == 0 &&
+          incoming().clearCount == 0 &&
+          incoming().cookieCopyCount == 0 &&
+          incoming().mismatchAttempts == 0 &&
+          (!('licenseExpiresAt' in incoming()) || incoming().licenseExpiresAt == null) &&
+          (!('lastRedeemedKeyCode' in incoming()) || incoming().lastRedeemedKeyCode == null) &&
+          incoming().createdAt == request.time &&
+          incoming().lastSeenAt == request.time
+        )
+      );
+
+      allow update: if isValidId(uid) && isValidUserProfile(incoming()) && (
+        // Tier 1: Admin can manage non-immutable user fields
+        (isAdmin() && incoming().id == existing().id && incoming().createdAt == existing().createdAt) ||
+        // Tier 2: Owner named actions (role, status, referralCode, createdAt remain immutable)
+        (isOwner(uid) &&
+          incoming().id == existing().id &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().referralCode == existing().referralCode &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Touch presence / bind device (only if unbound)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'deviceId', 'deviceFingerprint']) &&
+              incoming().lastSeenAt == request.time &&
+              (existing().deviceId == null || incoming().deviceId == existing().deviceId)
+            ) ||
+            // Action: Increment browser counters
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['clearCount', 'cookieCopyCount', 'lastSeenAt']) &&
+              incoming().lastSeenAt == request.time &&
+              incoming().clearCount >= existing().clearCount &&
+              incoming().cookieCopyCount >= existing().cookieCopyCount
+            ) ||
+            // Action: Update mismatch counter on device mismatch
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['mismatchAttempts', 'lastSeenAt']) &&
+              incoming().lastSeenAt == request.time &&
+              incoming().mismatchAttempts == existing().mismatchAttempts + 1
+            ) ||
+            // Action: Claim earned tiered referral free minutes (strictly capped at 10m lifetime)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['referralBonusAvailable', 'referralBonusClaimed', 'licenseExpiresAt', 'lastSeenAt']) &&
+              incoming().referralBonusAvailable >= 0 &&
+              incoming().referralBonusAvailable <= 10 &&
+              incoming().referralBonusClaimed > existing().referralBonusClaimed &&
+              incoming().referralBonusClaimed <= 10 &&
+              incoming().lastSeenAt == request.time &&
+              incoming().licenseExpiresAt is number &&
+              incoming().licenseExpiresAt <= (existing().licenseExpiresAt is number && existing().licenseExpiresAt > request.time.toMillis() ? existing().licenseExpiresAt : request.time.toMillis()) + ((incoming().referralBonusClaimed - existing().referralBonusClaimed) * 60000) + 60000
+            ) ||
+            // Action: Redeem unused activation key atomically (verified via getAfter)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['licenseExpiresAt', 'lastRedeemedKeyCode', 'lastSeenAt']) &&
+              incoming().lastSeenAt == request.time &&
+              isValidCode(incoming().lastRedeemedKeyCode) &&
+              exists(/databases/$(database)/documents/activationKeys/$(incoming().lastRedeemedKeyCode)) &&
+              get(/databases/$(database)/documents/activationKeys/$(incoming().lastRedeemedKeyCode)).data.status == 'unused' &&
+              getAfter(/databases/$(database)/documents/activationKeys/$(incoming().lastRedeemedKeyCode)).data.status == 'redeemed' &&
+              getAfter(/databases/$(database)/documents/activationKeys/$(incoming().lastRedeemedKeyCode)).data.redeemedByUserId == request.auth.uid &&
+              incoming().licenseExpiresAt is number &&
+              incoming().licenseExpiresAt <= (existing().licenseExpiresAt is number && existing().licenseExpiresAt > request.time.toMillis() ? existing().licenseExpiresAt : request.time.toMillis()) + keyDurationMs(get(/databases/$(database)/documents/activationKeys/$(incoming().lastRedeemedKeyCode)).data) + 60000
+            )
+          )
+        )
+      );
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Non-PII referral code lookup
+    match /referralCodes/{code} {
+      allow get: if isValidCode(code) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidCode(code) && isValidReferralCode(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().code == code &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().active == true &&
+          incoming().createdAt == request.time
+        )
+      );
+      allow update: if isValidCode(code) && isValidReferralCode(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidCode(code) && isAdmin();
+    }
+
+    // Activation keys keyed by exact high-entropy uppercase key code (never listable by public)
+    match /activationKeys/{keyCode} {
+      allow get: if isValidCode(keyCode);
+      allow list: if isAdmin();
+      allow create: if isValidCode(keyCode) && isValidActivationKey(incoming()) && isAdmin() && incoming().createdAt == request.time;
+      allow update: if isValidCode(keyCode) && isValidActivationKey(incoming()) && (
+        // Tier 1: Admin full control (revoke, extend, reset device lock)
+        (isAdmin() && incoming().id == existing().id && incoming().code == existing().code && incoming().createdAt == existing().createdAt) ||
+        // Tier 2a: First-time single-device activation (locks key permanently to 1 device + server countdown)
+        (
+          existing().status == 'unused' &&
+          incoming().status == 'redeemed' &&
+          incoming().id == existing().id &&
+          incoming().code == existing().code &&
+          incoming().durationDays == existing().durationDays &&
+          incoming().durationHours == existing().durationHours &&
+          incoming().durationUnit == existing().durationUnit &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().boundDeviceId is string && incoming().boundDeviceId.size() >= 8 && incoming().boundDeviceId.size() <= 128 &&
+          incoming().boundDeviceFingerprint is string && incoming().boundDeviceFingerprint.size() >= 8 && incoming().boundDeviceFingerprint.size() <= 200 &&
+          incoming().redeemedAt == request.time &&
+          incoming().lastSeenAt == request.time &&
+          incoming().expiresAtMs is number &&
+          incoming().expiresAtMs >= request.time.toMillis() + keyDurationMs(existing()) - 60000 &&
+          incoming().expiresAtMs <= request.time.toMillis() + keyDurationMs(existing()) + 60000 &&
+          (!('mismatchAttempts' in incoming()) || incoming().mismatchAttempts == 0) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'boundDeviceId', 'boundDeviceFingerprint', 'redeemedAt', 'expiresAtMs', 'lastSeenAt', 'mismatchAttempts'])
+        ) ||
+        // Tier 2b: Re-bind only after Admin explicitly cleared boundDeviceId on an active unexpired key
+        (
+          existing().status == 'redeemed' &&
+          (!('boundDeviceId' in existing()) || existing().boundDeviceId == null) &&
+          existing().expiresAtMs is number && existing().expiresAtMs > request.time.toMillis() &&
+          incoming().status == 'redeemed' &&
+          incoming().expiresAtMs == existing().expiresAtMs &&
+          incoming().redeemedAt == existing().redeemedAt &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().boundDeviceId is string && incoming().boundDeviceId.size() >= 8 && incoming().boundDeviceId.size() <= 128 &&
+          incoming().boundDeviceFingerprint is string && incoming().boundDeviceFingerprint.size() >= 8 && incoming().boundDeviceFingerprint.size() <= 200 &&
+          incoming().lastSeenAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['boundDeviceId', 'boundDeviceFingerprint', 'lastSeenAt'])
+        ) ||
+        // Tier 2c: Heartbeat & bounded usage counter update for currently bound, unexpired device
+        (
+          existing().status == 'redeemed' &&
+          existing().boundDeviceId is string &&
+          existing().expiresAtMs is number && existing().expiresAtMs > request.time.toMillis() &&
+          incoming().status == 'redeemed' &&
+          incoming().boundDeviceId == existing().boundDeviceId &&
+          incoming().boundDeviceFingerprint == existing().boundDeviceFingerprint &&
+          incoming().expiresAtMs == existing().expiresAtMs &&
+          incoming().redeemedAt == existing().redeemedAt &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().lastSeenAt == request.time &&
+          (!('clearCount' in incoming()) || (
+            incoming().clearCount >= (('clearCount' in existing() && existing().clearCount is number) ? existing().clearCount : 0) &&
+            incoming().clearCount <= (('clearCount' in existing() && existing().clearCount is number) ? existing().clearCount : 0) + 5
+          )) &&
+          (!('cookieCopyCount' in incoming()) || (
+            incoming().cookieCopyCount >= (('cookieCopyCount' in existing() && existing().cookieCopyCount is number) ? existing().cookieCopyCount : 0) &&
+            incoming().cookieCopyCount <= (('cookieCopyCount' in existing() && existing().cookieCopyCount is number) ? existing().cookieCopyCount : 0) + 5
+          )) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenAt', 'clearCount', 'cookieCopyCount'])
+        ) ||
+        // Tier 2d: Record unauthorized cross-device mismatch alert
+        (
+          existing().status == 'redeemed' &&
+          existing().boundDeviceId is string &&
+          incoming().status == 'redeemed' &&
+          incoming().boundDeviceId == existing().boundDeviceId &&
+          incoming().boundDeviceFingerprint == existing().boundDeviceFingerprint &&
+          incoming().expiresAtMs == existing().expiresAtMs &&
+          incoming().redeemedAt == existing().redeemedAt &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().mismatchAttempts == (('mismatchAttempts' in existing() && existing().mismatchAttempts is number) ? existing().mismatchAttempts : 0) + 1 &&
+          incoming().lastMismatchAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['mismatchAttempts', 'lastMismatchAt'])
+        ) ||
+        // Legacy Tier 2e: Signed-in account atomic redemption compatibility
+        (isSignedIn() &&
+          existing().status == 'unused' &&
+          incoming().status == 'redeemed' &&
+          incoming().code == existing().code &&
+          incoming().durationDays == existing().durationDays &&
+          incoming().durationHours == existing().durationHours &&
+          incoming().durationUnit == existing().durationUnit &&
+          incoming().createdAt == existing().createdAt &&
+          (!('targetUserId' in existing()) || existing().targetUserId == null || existing().targetUserId == request.auth.uid) &&
+          incoming().redeemedByUserId == request.auth.uid &&
+          incoming().redeemedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedByUserId', 'redeemedByEmail', 'redeemedAt', 'expiresAtMs'])
+        )
+      );
+      allow delete: if isValidCode(keyCode) && isAdmin();
+    }
+
+    // Payment Orders
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(orderId) && isValidPaymentOrder(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().id == orderId &&
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'pending' &&
+          incoming().keyPopupSeen == false &&
+          (!('generatedKeyId' in incoming()) || incoming().generatedKeyId == null) &&
+          (!('generatedKeyCode' in incoming()) || incoming().generatedKeyCode == null) &&
+          (!('adminNote' in incoming()) || incoming().adminNote == null) &&
+          (!('reviewedAt' in incoming()) || incoming().reviewedAt == null) &&
+          incoming().createdAt == request.time
+        )
+      );
+
+      allow update: if isValidId(orderId) && isValidPaymentOrder(incoming()) && (
+        (isAdmin() && incoming().id == existing().id && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt) ||
+        // Action: Owner dismisses approved key popup
+        (isSignedIn() &&
+          existing().userId == request.auth.uid &&
+          existing().status == 'approved' &&
+          incoming().status == existing().status &&
+          incoming().keyPopupSeen == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['keyPopupSeen'])
+        )
+      );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Referrals
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId) && (isAdmin() || (isSignedIn() && (existing().referrerUserId == request.auth.uid || existing().referredUserId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.referrerUserId == request.auth.uid);
+
+      allow create: if isValidId(referralId) && isValidReferralRecord(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().id == request.auth.uid &&
+          incoming().referredUserId == request.auth.uid &&
+          incoming().referrerUserId != request.auth.uid &&
+          incoming().bonusAwardedHours == 0 &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode)) &&
+          get(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUserId
+        )
+      );
+
+      allow update: if isValidId(referralId) && isValidReferralRecord(incoming()) && (
+        (isAdmin() && incoming().createdAt == existing().createdAt) ||
+        (isSignedIn() &&
+          referralId == request.auth.uid &&
+          existing().referredUserId == request.auth.uid &&
+          existing().bonusAwardedHours == 0 &&
+          incoming().bonusAwardedHours == 1 &&
+          incoming().bonusAwardedAt == request.time &&
+          incoming().id == existing().id &&
+          incoming().referredUserId == existing().referredUserId &&
+          incoming().referrerUserId == existing().referrerUserId &&
+          incoming().referrerCode == existing().referrerCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['bonusAwardedHours', 'bonusAwardedAt']) &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastRedeemedKeyCode is string &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastRedeemedKeyCode != get(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastRedeemedKeyCode
+        )
+      );
+      allow delete: if isValidId(referralId) && isAdmin();
+    }
+
+    // Workspace Settings (non-sensitive public pricing/contact config readable; admin writable)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && isValidWorkspaceSettings(incoming()) && isAdmin() && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isValidWorkspaceSettings(incoming()) && isAdmin() && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // Admin Proxy Pool
+    match /proxies/{proxyId} {
+      allow get: if isValidId(proxyId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(proxyId) && isValidProxyEntry(incoming()) && isAdmin() && incoming().createdAt == request.time;
+      allow update: if isValidId(proxyId) && isValidProxyEntry(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(proxyId) && isAdmin();
+    }
+
+    // Admin User-Agent Pool
+    match /userAgents/{uaId} {
+      allow get: if isValidId(uaId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(uaId) && isValidUserAgentEntry(incoming()) && isAdmin() && incoming().createdAt == request.time;
+      allow update: if isValidId(uaId) && isValidUserAgentEntry(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uaId) && isAdmin();
+    }
+
+    // Immutable Admin Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) && isAdmin() && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

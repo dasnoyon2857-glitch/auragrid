@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuraGrid — Multi-Session Isolated Browser</title>
+    <meta name="description" content="AuraGrid — Multi-session isolated test browser with per-tab session reset, mobile Android presets, proxy pool management, and live IP/country check." />
+    <meta property="og:title" content="AuraGrid — Multi-Session Isolated Browser" />
+    <meta property="og:description" content="Multi-session isolated test browser with cookie/cache clearing, desktop and mobile User-Agent presets, manual proxy support, and live IP/country readout." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          window.addEventListener(
+            'error',
+            function (evt) {
+              if (evt && typeof evt.filename === 'string' && evt.filename.indexOf('chrome-extension://') === 0) {
+                evt.stopImmediatePropagation();
+                evt.preventDefault();
+              }
+            },
+            true
+          );
+          window.addEventListener(
+            'unhandledrejection',
+            function (evt) {
+              var reason = evt && evt.reason;
+              var stack = reason && typeof reason.stack === 'string' ? reason.stack : '';
+              if (stack.indexOf('chrome-extension://') !== -1 && stack.indexOf('/src/') === -1) {
+                evt.stopImmediatePropagation();
+                evt.preventDefault();
+              }
+            },
+            true
+          );
+        } catch (_e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#0B0F14] dark:text-slate-100 antialiased selection:bg-emerald-500/20 selection:text-emerald-700 dark:selection:text-emerald-300">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
